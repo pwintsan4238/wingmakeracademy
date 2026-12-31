@@ -10,10 +10,9 @@
   const CMS = window.CMS;
   const CFG = window.CMS_CONFIG || {};
   const LIVE = CMS.live;
-  // saving into the Google Sheet, with Google sign-in (SHEET-SETUP.md)
-  const SHEET = !LIVE && !!(CFG.sheetApi && CFG.googleClientId);
+  // saving into the Google Sheet, with a username and password (SHEET-SETUP.md)
+  const SHEET = !LIVE && !!CFG.sheetApi;
   const SESSION_KEY = 'wm-editor-session';
-  const GSI = 'https://accounts.google.com/gsi/client';
   const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
   const BUCKET = 'site-media';
   const BLOG_DEMO_KEY = 'wm-blog-demo';   // blog posts saved in demo mode
@@ -101,7 +100,7 @@
   });
 
   /* ---------------- Where content is stored ---------------- */
-  // Sheet mode: a Google Apps Script web app checks the Google sign-in and writes the Sheet.
+  // Sheet mode: a Google Apps Script web app checks the login and writes the Sheet.
   const sheetBackend = () => {
     let format;                    // ./sheet-format.mjs
     let revs = {};                 // what each tab looked like when it was read
@@ -116,18 +115,18 @@
       if (data.error) throw new Error(data.error);
       return data;
     };
-    const who = (email) => ({ email, role: 'editor' });
+    const who = (name) => ({ email: name, role: 'editor' });
     return {
       async init() {
         format = await import('./sheet-format.mjs');
         if (!stored()) return null;
-        try { return who((await api({ action: 'me' })).email); }
+        try { return who((await api({ action: 'me' })).user); }
         catch (e) { localStorage.removeItem(SESSION_KEY); return null; }
       },
-      async signIn(idToken) {
-        const data = await api({ action: 'signin', idToken });
+      async signIn(username, password) {
+        const data = await api({ action: 'signin', username, password });
         localStorage.setItem(SESSION_KEY, JSON.stringify({ session: data.session }));
-        return who(data.email);
+        return who(data.user);
       },
       async signOut() {
         try { await api({ action: 'signout' }); } catch (e) { /* already signed out */ }
@@ -1146,43 +1145,18 @@
     app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'login__card' },
       LOGO(),
       h('h1', null, 'Editor setup not finished'),
-      h('p', { class: 'login__lead' }, 'Google sign-in has not been set up yet, so nothing can be edited here. Until then, edit the website in its Google Sheet.'),
+      h('p', { class: 'login__lead' }, 'The editor login has not been set up yet, so nothing can be edited here. Until then, edit the website in its Google Sheet.'),
       h('a', { class: 'btn btn--primary btn--block', href: 'https://drive.google.com/drive/search?q=WingMaker%20website%20content', target: '_blank', rel: 'noopener' }, 'Find the Sheet in Google Drive'))));
   };
 
-  const viewGoogle = (message) => {
-    const error = h('p', { class: 'login__error', role: 'alert' }, message || '');
-    const slot = h('div');
-    app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'login__card' },
-      LOGO(),
-      h('h1', null, 'Staff sign in'),
-      h('p', { class: 'login__lead' }, 'Sign in with an approved Google account to update the website.'),
-      slot, error)));
-    const show = () => {
-      window.google.accounts.id.initialize({
-        client_id: CFG.googleClientId,
-        callback: async (r) => {
-          error.textContent = 'Signing in…';
-          try { user = await backend.signIn(r.credential); await enter(); }
-          catch (e) { error.textContent = friendly(e); }
-        },
-      });
-      window.google.accounts.id.renderButton(slot, { theme: 'outline', size: 'large', text: 'signin_with', width: 280 });
-    };
-    if (window.google && window.google.accounts) { show(); return; }
-    const script = h('script', { src: GSI });
-    script.onload = show;
-    script.onerror = () => { error.textContent = 'Could not load Google sign-in. Check your internet connection and reload.'; };
-    document.head.append(script);
-  };
-
   const viewLogin = (message) => {
-    if (SHEET) { viewGoogle(message); return; }
-    if (!LIVE) { viewSetup(); return; }
+    if (!LIVE && !SHEET) { viewSetup(); return; }
     const error = h('p', { class: 'login__error', role: 'alert' }, message || '');
-    const email = h('input', { type: 'email', required: true, autocomplete: 'username', placeholder: 'you@example.com' });
+    const email = h('input', SHEET
+      ? { type: 'text', required: true, autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' }
+      : { type: 'email', required: true, autocomplete: 'username', placeholder: 'you@example.com' });
     const password = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
-    const submit = h('button', { type: 'submit', class: 'btn btn--primary btn--block' }, LIVE ? 'Sign in' : 'Open the editor');
+    const submit = h('button', { type: 'submit', class: 'btn btn--primary btn--block' }, 'Sign in');
     const form = h('form', { class: 'login__card', onsubmit: async (e) => {
       e.preventDefault();
       submit.disabled = true;
@@ -1191,16 +1165,14 @@
       catch (err) { error.textContent = friendly(err); submit.disabled = false; }
     } },
       LOGO(),
-      h('h1', null, LIVE ? 'Staff sign in' : 'Website editor — demo'),
-      LIVE
-        ? [h('p', { class: 'login__lead' }, 'Sign in to update the WingMaker Cambodia website.'),
-          h('label', { class: 'field' }, h('span', { class: 'field__label' }, 'Email'), email),
-          h('label', { class: 'field' }, h('span', { class: 'field__label' }, 'Password'), password)]
-        : h('p', { class: 'notice' }, 'The CMS is not connected to Supabase yet, so there is no login. You can try every screen; changes are kept in this browser only and visitors do not see them.'),
+      h('h1', null, 'Staff sign in'),
+      h('p', { class: 'login__lead' }, 'Sign in to update the WingMaker Cambodia website.'),
+      h('label', { class: 'field' }, h('span', { class: 'field__label' }, SHEET ? 'Username' : 'Email'), email),
+      h('label', { class: 'field' }, h('span', { class: 'field__label' }, 'Password'), password),
       error, submit,
-      LIVE && h('p', { class: 'login__foot' }, 'Forgot your password? Ask the site owner to reset it.'));
+      h('p', { class: 'login__foot' }, 'Forgot your password? Ask the site owner to reset it.'));
     app.replaceChildren(h('div', { class: 'login' }, form));
-    (LIVE ? email : submit).focus();
+    email.focus();
   };
 
   const viewNotStaff = () => {

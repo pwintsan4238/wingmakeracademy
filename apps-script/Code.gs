@@ -4,30 +4,26 @@
 
    Script properties (Project Settings):
      SHEET_ID      the long ID in the Sheet's address
-     CLIENT_ID     the Google sign-in client ID (ends .apps.googleusercontent.com)
-     ADMINS        emails allowed to edit, separated by commas
+     ADMIN_USER      the username for the editor
+     ADMIN_PASSWORD  its password: type it only here, never into the website's code
      GITHUB_TOKEN  optional: lets "Save" publish the website straight away */
 var TABS = ['Settings', 'Contact', 'Schedule', 'Team', 'Airlines'];
 var PUBLISH_URL = 'https://api.github.com/repos/pwintsan4238/wingmakeracademy/actions/workflows/publish.yml/dispatches';
 var SESSION_SECONDS = 21600; // 6 hours, the longest the cache keeps a value
 
 function prop(name) { return PropertiesService.getScriptProperties().getProperty(name) || ''; }
-function allowed(email) {
-  return prop('ADMINS').toLowerCase().split(',').map(function (s) { return s.trim(); }).indexOf(String(email).toLowerCase()) >= 0 && !!email;
-}
-
 function doPost(e) {
   var result;
   try {
     var req = JSON.parse(e.postData.contents);
-    if (req.action === 'signin') result = signIn(req.idToken);
+    if (req.action === 'signin') result = signIn(req.username, req.password);
     else {
-      var email = who(req.session);
+      var user = who(req.session);
       if (req.action === 'load') result = load();
       else if (req.action === 'save') result = save(req.tabs, req.revs);
       else if (req.action === 'publish') result = publish();
       else if (req.action === 'signout') { CacheService.getScriptCache().remove('s_' + req.session); result = {}; }
-      else if (req.action === 'me') result = { email: email };
+      else if (req.action === 'me') result = { user: user };
       else throw new Error('Unknown request.');
     }
   } catch (err) {
@@ -36,24 +32,37 @@ function doPost(e) {
   return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// Google checks the sign-in token; we check it was made for this website and for an approved person
-function signIn(idToken) {
-  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken || ''), { muteHttpExceptions: true });
-  if (res.getResponseCode() !== 200) throw new Error('Google sign-in failed. Please try again.');
-  var t = JSON.parse(res.getContentText());
-  if (!prop('CLIENT_ID') || t.aud !== prop('CLIENT_ID') || String(t.email_verified) !== 'true' || Number(t.exp) * 1000 < Date.now() ||
-      (t.iss !== 'accounts.google.com' && t.iss !== 'https://accounts.google.com')) throw new Error('Google sign-in failed. Please try again.');
-  if (!allowed(t.email)) throw new Error(t.email + ' is not on the list of website editors.');
-  var session = Utilities.getUuid() + Utilities.getUuid();
-  CacheService.getScriptCache().put('s_' + session, t.email, SESSION_SECONDS);
-  return { email: t.email, session: session };
+// a fingerprint of the login, so changing the username or password ends every session
+function loginMark() { return rev([prop('ADMIN_USER'), prop('ADMIN_PASSWORD')]); }
+
+// five wrong tries lock sign-in for 15 minutes, to stop password guessing
+function signIn(username, password) {
+  var cache = CacheService.getScriptCache();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var fails = Number(cache.get('fails') || 0);
+    if (fails >= 5) throw new Error('Too many wrong tries. Wait 15 minutes, then try again.');
+    var user = prop('ADMIN_USER'), pass = prop('ADMIN_PASSWORD');
+    if (!user || !pass) throw new Error('The editor login has not been set up yet.');
+    if (String(username || '').toLowerCase() !== user.toLowerCase() || String(password || '') !== pass) {
+      cache.put('fails', String(fails + 1), 900);
+      throw new Error('Wrong username or password.');
+    }
+    cache.remove('fails');
+    var session = Utilities.getUuid() + Utilities.getUuid();
+    cache.put('s_' + session, loginMark(), SESSION_SECONDS);
+    return { user: user, session: session };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-// every other request needs a session; removing someone from ADMINS stops them at once
+// every other request needs a session
 function who(session) {
-  var email = session && CacheService.getScriptCache().get('s_' + session);
-  if (!email || !allowed(email)) throw new Error('Please sign in again.');
-  return email;
+  var mark = session && CacheService.getScriptCache().get('s_' + session);
+  if (!mark || !prop('ADMIN_PASSWORD') || mark !== loginMark()) throw new Error('Please sign in again.');
+  return prop('ADMIN_USER');
 }
 
 function sheet(name) {

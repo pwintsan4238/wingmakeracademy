@@ -21,19 +21,19 @@ Photos are a path such as `assets/team-ian.webp` or a direct `https://` picture 
 Everything in the Sheet should be treated as public: no student details or private notes.
 If a publish fails, the website keeps the last good version and the run's log names the problem.
 
-## The editor at /admin (Google sign-in)
-Saves go into the same Sheet. Only the emails in `ADMINS` can sign in.
+## The editor at /admin (username and password)
+Saves go into the same Sheet.
 
-1. **Sign-in client:** at console.cloud.google.com create a project → **Google Auth Platform** → set it up
-   (audience **External**, then **Publish app**) → **Clients** → **Create client** → **Web application**.
-   Under **Authorised JavaScript origins** add `https://wingmaker-kh.com` and `https://www.wingmaker-kh.com`.
-   Copy the **Client ID**.
-2. **Save service:** at script.google.com press **New project** (do not open it from the Sheet).
+1. **Save service:** at script.google.com press **New project** (do not open it from the Sheet).
    Paste in `apps-script/Code.gs`.
-3. **Project Settings** → **Script properties**: `SHEET_ID`, `CLIENT_ID`, `ADMINS` (comma separated).
-4. **Deploy** → **New deployment** → **Web app**; Execute as **Me**; Who has access **Anyone**.
+2. **Project Settings** → **Script properties**: `SHEET_ID`, `ADMIN_USER`, `ADMIN_PASSWORD`.
+   This repository is public, so the password goes only in that box. Use a long one that is hard to guess.
+3. **Deploy** → **New deployment** → **Web app**; Execute as **Me**; Who has access **Anyone**.
    Authorise it, and copy the address ending `/exec`.
-5. Put that address in `sheetApi` and the client ID in `googleClientId` in `cms-config.js`.
+4. Put that address in `sheetApi` in `cms-config.js`.
+
+After changing `Code.gs`: **Deploy** → **Manage deployments** → edit → **Version: New version** → **Deploy**.
+Five wrong passwords lock sign-in for 15 minutes.
 
 **Publish on save (optional):** add the script property `GITHUB_TOKEN`: a fine-grained token for this
 repository only, with **Actions: Read and write**. Without it, saves go live at the next publish.
