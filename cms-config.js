@@ -20,8 +20,8 @@ window.CMS_CONFIG = {
   key: '',
 
   // The editor at /admin saving into the Google Sheet (SHEET-SETUP.md). Both values are public.
-  sheetApi: '',        // the Apps Script web app address, ends /exec
-  googleClientId: '',  // the Google sign-in client ID, ends .apps.googleusercontent.com
+  sheetApi: 'https://script.google.com/macros/s/AKfycbwiHjR_k0d_BKKZq6KxleWPoFw4-RFaYFwgRw_MPXu8gS--fMUKjUdviTWmVdTGSgzDeQ/exec', // the Apps Script web app address, ends /exec
+  googleClientId: '168729551486-u0pjiq4p6t6a8dorhuc17vpbnidbjv8f.apps.googleusercontent.com', // the Google sign-in client ID, ends .apps.googleusercontent.com
 
   // Used by the publish step (scripts/build.mjs, see CMS-SETUP.md). Leave as they are.
   siteUrl: 'https://wingmaker-kh.com',              // the real website address
