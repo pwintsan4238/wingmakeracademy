@@ -691,7 +691,7 @@
   const show = (docs) => apply(normalize(docs || builtDocs || {}));
 
   if (!live) {
-    show(parse(read(DEMO_KEY)));
+    show(null);
     window.CMS_READY = Promise.resolve();
     return;
   }

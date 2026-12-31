@@ -19,6 +19,10 @@ window.CMS_CONFIG = {
   url: '',
   key: '',
 
+  // The editor at /admin saving into the Google Sheet (SHEET-SETUP.md). Both values are public.
+  sheetApi: '',        // the Apps Script web app address, ends /exec
+  googleClientId: '',  // the Google sign-in client ID, ends .apps.googleusercontent.com
+
   // Used by the publish step (scripts/build.mjs, see CMS-SETUP.md). Leave as they are.
   siteUrl: 'https://wingmaker-kh.com',              // the real website address
   productionRepo: 'pwintsan4238/wingmakeracademy',  // the GitHub repository that publishes it;

@@ -1,15 +1,19 @@
 /* WingMaker Cambodia — CMS admin
    ---------------------------------------------------------
    Staff sign in here and edit the website content. Everything is saved to the
-   Supabase project named in ../cms-config.js; the public page reads it through
-   ../cms.js. While cms-config.js is empty this page runs in demo mode and keeps
-   changes in this browser only. */
+   database named in ../cms-config.js (a Google Sheet or Supabase); the public page reads it through
+   ../cms.js. While neither is set up, this page only says so.
+   */
 (() => {
   'use strict';
 
   const CMS = window.CMS;
   const CFG = window.CMS_CONFIG || {};
   const LIVE = CMS.live;
+  // saving into the Google Sheet, with Google sign-in (SHEET-SETUP.md)
+  const SHEET = !LIVE && !!(CFG.sheetApi && CFG.googleClientId);
+  const SESSION_KEY = 'wm-editor-session';
+  const GSI = 'https://accounts.google.com/gsi/client';
   const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
   const BUCKET = 'site-media';
   const BLOG_DEMO_KEY = 'wm-blog-demo';   // blog posts saved in demo mode
@@ -97,44 +101,54 @@
   });
 
   /* ---------------- Where content is stored ---------------- */
-  // Demo mode: no Supabase connected. Everything stays in this browser.
-  const demoBackend = () => ({
-    async init() { return sessionStorage.getItem('wm-demo-in') ? { email: 'Demo mode', role: 'owner' } : null; },
-    async signIn() { sessionStorage.setItem('wm-demo-in', '1'); return { email: 'Demo mode', role: 'owner' }; },
-    async signOut() { sessionStorage.removeItem('wm-demo-in'); },
-    async load() {
-      let docs = {};
-      try { docs = JSON.parse(localStorage.getItem(CMS.DEMO_KEY)) || {}; } catch (e) { /* start fresh */ }
-      return { docs, meta: {} };
-    },
-    async save(docs) {
-      const all = { ...(await this.load()).docs, ...docs };
-      try { localStorage.setItem(CMS.DEMO_KEY, JSON.stringify(all)); }
-      catch (e) { throw new Error('This browser ran out of space for demo content. Remove a photo you uploaded in demo mode and try again.'); }
-    },
-    async upload(file, folder, max, type) { return toDataUrl(await shrink(file, 900, type)); },
-    async publishStatus() { return { demo: true, configured: false, recent: [] }; },
-    // blog posts, kept in this browser like the rest of the demo content
-    async posts() {
-      try { return JSON.parse(localStorage.getItem(BLOG_DEMO_KEY)) || []; } catch (e) { return []; }
-    },
-    async savePost(row) {
-      const all = await this.posts();
-      if (all.some((r) => r.slug === row.slug && r.id !== row.id)) throw new Error('duplicate key value violates unique constraint "blog_posts_slug_key"');
-      const old = all.find((r) => r.id === row.id);
-      const now = new Date().toISOString();
-      const textChanged = !old || old.slug !== row.slug || JSON.stringify(old.doc) !== JSON.stringify(row.doc);
-      const saved = { ...row, id: row.id || `demo-${Date.now().toString(36)}`, updated_at: textChanged ? now : old.updated_at, updated_by: 'Demo mode' };
-      const next = old ? all.map((r) => (r.id === row.id ? saved : r)) : [saved, ...all];
-      try { localStorage.setItem(BLOG_DEMO_KEY, JSON.stringify(next)); }
-      catch (e) { throw new Error('This browser ran out of space for demo content. Remove a photo you uploaded in demo mode and try again.'); }
-      return saved;
-    },
-    async deletePost(id) {
-      localStorage.setItem(BLOG_DEMO_KEY, JSON.stringify((await this.posts()).filter((r) => r.id !== id)));
-    },
-    async publishNow() { throw new Error('Demo mode: nothing is published.'); },
-  });
+  // Sheet mode: a Google Apps Script web app checks the Google sign-in and writes the Sheet.
+  const sheetBackend = () => {
+    let format;                    // ./sheet-format.mjs
+    let revs = {};                 // what each tab looked like when it was read
+    const DOC_TABS = { settings: 'Settings', contact: 'Contact', schedule: 'Schedule', team: 'Team', airlines: 'Airlines' };
+    const stored = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null; } catch (e) { return null; } };
+    const api = async (body) => {
+      const session = (stored() || {}).session;
+      // a plain string body keeps this a "simple" request, which Apps Script accepts from another site
+      const res = await fetch(CFG.sheetApi, { method: 'POST', body: JSON.stringify({ session, ...body }) });
+      if (!res.ok) throw new Error(`The save service answered HTTP ${res.status}.`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      return data;
+    };
+    const who = (email) => ({ email, role: 'editor' });
+    return {
+      async init() {
+        format = await import('./sheet-format.mjs');
+        if (!stored()) return null;
+        try { return who((await api({ action: 'me' })).email); }
+        catch (e) { localStorage.removeItem(SESSION_KEY); return null; }
+      },
+      async signIn(idToken) {
+        const data = await api({ action: 'signin', idToken });
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ session: data.session }));
+        return who(data.email);
+      },
+      async signOut() {
+        try { await api({ action: 'signout' }); } catch (e) { /* already signed out */ }
+        localStorage.removeItem(SESSION_KEY);
+      },
+      async load() {
+        const data = await api({ action: 'load' });
+        revs = data.revs;
+        return { docs: CMS.toDocs(format.rowsFromTabs(data.tabs)), meta: {} };
+      },
+      async save(docs) {
+        const all = format.toTabs({ ...clone(window.SITE_DEFAULTS), ...docs });
+        const tabs = {};
+        Object.keys(docs).forEach((k) => { if (DOC_TABS[k]) tabs[DOC_TABS[k]] = all[DOC_TABS[k]]; });
+        format.rowsFromTabs(tabs);   // the same checks the publish step makes
+        const data = await api({ action: 'save', tabs, revs });
+        Object.assign(revs, data.revs);
+      },
+      async publishNow() { return api({ action: 'publish' }); },
+    };
+  };
 
   // Live mode: Supabase holds the staff logins, the content and the photos.
   const liveBackend = () => {
@@ -223,7 +237,7 @@
     };
   };
 
-  const backend = LIVE ? liveBackend() : demoBackend();
+  const backend = LIVE ? liveBackend() : SHEET ? sheetBackend() : null;
 
   /* ---------------- State ---------------- */
   let user = null;        // { email, role: 'owner' | 'editor' | null }
@@ -325,7 +339,15 @@
         } finally { pick.disabled = false; }
       });
       paint();
-      return wrap(s, h('div', { class: 'img' }, preview, h('div', { class: 'img__side' }, h('div', { class: 'img__actions' }, pick, remove, file), note)));
+      let actions = [pick, remove, file];
+      if (SHEET) {
+        const link = h('input', { type: 'text', placeholder: 'assets/photo.webp or https://…', 'aria-label': `${s.label} link` });
+        link.value = get() || '';
+        link.addEventListener('input', () => { set(link.value.trim()); touch(); paint(); });
+        remove.addEventListener('click', () => { link.value = ''; });
+        actions = [link, remove];
+      }
+      return wrap(s, h('div', { class: 'img' }, preview, h('div', { class: 'img__side' }, h('div', { class: 'img__actions' }, actions), note)));
     },
 
     obj(s, get, set) {
@@ -1093,7 +1115,70 @@
   /* ---------------- Screens ---------------- */
   const LOGO = () => h('img', { class: 'logo', src: '../assets/logo-nav.png', alt: 'WingMaker', width: 150, height: 23 });
 
+  // only what the Sheet holds; programs, photos, partners, blog and other text are not in it
+  const SHEET_COURSES = {
+    id: 'courses', label: 'Courses & intake', docs: ['settings', 'schedule'],
+    intro: 'The next intake class, enrolment and the weekly class schedule.',
+    schema: f.obj({
+      'settings.intake': f.obj({
+        date: f.str('Start date', { type: 'date', help: 'Leave empty to show "To be announced".' }),
+        duration: f.bi('Duration', { stack: true, wide: false }),
+        days: f.bi('Class days', { stack: true, wide: false }),
+        time: f.bi('Class time', { stack: true, wide: false }),
+      }, { legend: 'Next intake class', card: true, cols: 2 }),
+      '@enroll': f.obj(Object.fromEntries(['offline', 'online'].flatMap((key) => {
+        const name = key === 'offline' ? 'In-class' : 'Online';
+        return [[`settings.programs.${key}`, f.sel(`${name} program status`, PROGRAM_STATUS)],
+          [`settings.enrollForms.${key}`, f.str(`${name} enrollment form link`, { type: 'url', placeholder: 'https://docs.google.com/forms/…' })]];
+      })), { legend: 'Enrolment', card: true, cols: 2 }),
+      '@schedule': f.obj({
+        schedule: f.list(null, f.obj({
+          day: f.bi('Days', { stack: true, wide: false }),
+          time: f.bi('Time', { stack: true, wide: false }),
+          tag: f.bi('Tag', { stack: true, wide: false }),
+        }, { cols: 3 }), { add: 'Add a class time', blank: { day: { en: '', km: '' }, time: { en: '', km: '' }, tag: { en: '', km: '' } }, empty: 'No class times yet.' }),
+      }, { legend: 'Class schedule', card: true }),
+    }),
+  };
+  const sheetSections = () => [SHEET_COURSES, ...['team', 'airlines', 'contact'].map((id) => SECTIONS.find((x) => x.id === id))];
+
+  const viewSetup = () => {
+    app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'login__card' },
+      LOGO(),
+      h('h1', null, 'Editor setup not finished'),
+      h('p', { class: 'login__lead' }, 'Google sign-in has not been set up yet, so nothing can be edited here. Until then, edit the website in its Google Sheet.'),
+      h('a', { class: 'btn btn--primary btn--block', href: 'https://drive.google.com/drive/search?q=WingMaker%20website%20content', target: '_blank', rel: 'noopener' }, 'Find the Sheet in Google Drive'))));
+  };
+
+  const viewGoogle = (message) => {
+    const error = h('p', { class: 'login__error', role: 'alert' }, message || '');
+    const slot = h('div');
+    app.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'login__card' },
+      LOGO(),
+      h('h1', null, 'Staff sign in'),
+      h('p', { class: 'login__lead' }, 'Sign in with an approved Google account to update the website.'),
+      slot, error)));
+    const show = () => {
+      window.google.accounts.id.initialize({
+        client_id: CFG.googleClientId,
+        callback: async (r) => {
+          error.textContent = 'Signing in…';
+          try { user = await backend.signIn(r.credential); await enter(); }
+          catch (e) { error.textContent = friendly(e); }
+        },
+      });
+      window.google.accounts.id.renderButton(slot, { theme: 'outline', size: 'large', text: 'signin_with', width: 280 });
+    };
+    if (window.google && window.google.accounts) { show(); return; }
+    const script = h('script', { src: GSI });
+    script.onload = show;
+    script.onerror = () => { error.textContent = 'Could not load Google sign-in. Check your internet connection and reload.'; };
+    document.head.append(script);
+  };
+
   const viewLogin = (message) => {
+    if (SHEET) { viewGoogle(message); return; }
+    if (!LIVE) { viewSetup(); return; }
     const error = h('p', { class: 'login__error', role: 'alert' }, message || '');
     const email = h('input', { type: 'email', required: true, autocomplete: 'username', placeholder: 'you@example.com' });
     const password = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
@@ -1147,7 +1232,7 @@
   };
 
   const viewShell = () => {
-    const sections = SECTIONS.filter((s) => (!s.ownerOnly || user.role === 'owner') && (!s.liveOnly || LIVE));
+    const sections = SHEET ? sheetSections() : SECTIONS.filter((s) => (!s.ownerOnly || user.role === 'owner') && (!s.liveOnly || LIVE));
     let current = null;
 
     const title = h('h1');
@@ -1215,10 +1300,14 @@
         await backend.save(docs);
         Object.assign(savedDocs, clone(docs));
         const now = new Date().toISOString();
-        current.docs.forEach((k) => { meta[k] = { at: now, by: LIVE ? user.email : '' }; });
+        current.docs.forEach((k) => { meta[k] = { at: now, by: user.email }; });
         if (backend.refreshSiteCopy) await backend.refreshSiteCopy();
         open(current.id, true);
-        toast(LIVE ? 'Saved. The website now shows your changes.' : 'Saved in this browser (demo mode).');
+        if (SHEET) {
+          let published = false;
+          try { published = (await backend.publishNow()).published; } catch (e) { /* saved; the morning publish picks it up */ }
+          toast(published ? 'Saved. The website updates in about 2 minutes.' : 'Saved to the Sheet. It goes live at the next publish (about 05:00).');
+        } else toast('Saved. The website now shows your changes.');
       } catch (e) {
         syncBar();
         toast(`Not saved. ${friendly(e)}`, 'error');
@@ -1226,7 +1315,6 @@
     };
 
     const main = h('main', { class: 'main' },
-      !LIVE && h('p', { class: 'notice notice--demo' }, h('b', null, 'Demo mode. '), 'Supabase is not connected yet, so changes are kept in this browser only. Open the website in this same browser to preview them.'),
       h('header', { class: 'main__head' }, title, intro, savedLine),
       form, bar);
 
@@ -1238,7 +1326,7 @@
           h('p', { class: 'side__user', title: user.email }, user.email),
           h('a', { class: 'side__action', href: '../', target: '_blank', rel: 'noopener' }, 'View website ↗'),
           LIVE && button('Change password', passwordDialog, 'side__action'),
-          button(LIVE ? 'Sign out' : 'Leave demo', async () => {
+          button('Sign out', async () => {
             if (dirty && !window.confirm('You have changes that are not saved. Sign out and lose them?')) return;
             await backend.signOut();
             dirty = false;
@@ -1261,6 +1349,7 @@
   };
 
   (async () => {
+    if (!backend) { viewSetup(); return; }
     try {
       user = await backend.init();
       if (user) await enter(); else viewLogin();
