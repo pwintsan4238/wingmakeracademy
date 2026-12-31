@@ -456,6 +456,9 @@
       const d = fmtDate(intake.date, l);
       set('date', esc(d));
       if (ui(l).note) set('note', esc(ui(l).note(d)));
+    } else {
+      if (ui(l).dateTba) set('date', esc(ui(l).dateTba));
+      if (ui(l).noteTba) set('note', esc(ui(l).noteTba));
     }
     if (intake.days) set('days', esc(inLang(intake.days, l)));
     if (intake.time) set('time', esc(inLang(intake.time, l)));

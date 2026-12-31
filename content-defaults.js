@@ -15,7 +15,7 @@ window.SITE_DEFAULTS = {
   settings: {
     programs: { offline: 'open', online: 'coming-soon' },
     intake: {
-      date: '2026-12-15',
+      date: '',
       days: { en: 'Tue & Fri', km: 'អង្គារ និង សុក្រ' },
       time: { en: '1:30–4:30 PM', km: '១:៣០–៤:៣០ រសៀល' },
       duration: { en: '5 weeks', km: '៥ សប្តាហ៍' },

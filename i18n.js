@@ -136,6 +136,8 @@ window.I18N = {
   ui: {
     en: {
       note: (date) => `Next intake starts ${date} · Limited seats`,
+      dateTba: 'To be announced',
+      noteTba: 'Next intake date to be announced · Contact us to reserve a seat',
       seats: (date) => `<b>Seats are still open</b> for the ${date} intake.`,
       dlgSoonTitle: 'Our enrollment form is coming soon.',
       dlgSoonText: "In the meantime, message or call us and we'll reserve your seat for the next intake.",
@@ -153,6 +155,8 @@ window.I18N = {
     },
     km: {
       note: (date) => `វគ្គសិក្សាបន្ទាប់ចាប់ផ្តើម ${date} · ចំនួនកន្លែងមានកំណត់`,
+      dateTba: 'នឹងប្រកាសឆាប់ៗ',
+      noteTba: 'កាលបរិច្ឆេទវគ្គបន្ទាប់នឹងប្រកាសឆាប់ៗ · ទាក់ទងយើងដើម្បីកក់កន្លែង',
       seats: (date) => `<b>នៅមានកន្លែងទំនេរ</b> សម្រាប់វគ្គសិក្សា ${date}។`,
       dlgSoonTitle: 'ទម្រង់ចុះឈ្មោះនឹងមានឆាប់ៗនេះ។',
       dlgSoonText: 'ក្នុងពេលនេះ សូមផ្ញើសារ ឬហៅមកយើង ហើយយើងនឹងរក្សាកន្លែងសម្រាប់វគ្គសិក្សាបន្ទាប់ជូនអ្នក។',
