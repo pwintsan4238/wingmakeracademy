@@ -6,6 +6,7 @@
      SHEET_ID      the long ID in the Sheet's address
      ADMIN_USER      the username for the editor
      ADMIN_PASSWORD  its password: type it only here, never into the website's code
+     RECOVERY_EMAIL  where "Forgot password?" sends the one-time code
      GITHUB_TOKEN  optional: lets "Save" publish the website straight away */
 var TABS = ['Settings', 'Contact', 'Schedule', 'Team', 'Airlines'];
 var PUBLISH_URL = 'https://api.github.com/repos/pwintsan4238/wingmakeracademy/actions/workflows/publish.yml/dispatches';
@@ -17,6 +18,8 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
     if (req.action === 'signin') result = signIn(req.username, req.password);
+    else if (req.action === 'forgot') result = forgot();
+    else if (req.action === 'reset') result = reset(req.code, req.password);
     else {
       var user = who(req.session);
       if (req.action === 'load') result = load();
@@ -56,6 +59,47 @@ function signIn(username, password) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function locked(work) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return work(CacheService.getScriptCache()); } finally { lock.releaseLock(); }
+}
+
+// emails a one-time code to the recovery address only; at most one every 2 minutes
+function forgot() {
+  return locked(function (cache) {
+    var to = prop('RECOVERY_EMAIL');
+    if (!to) throw new Error('Password reset has not been set up yet.');
+    if (cache.get('codeSent')) throw new Error('A code was just sent. Check your email, or try again in 2 minutes.');
+    var code = Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+    MailApp.sendEmail(to, 'WingMaker website editor: password reset code',
+      'Your one-time code is ' + code + '\n\nIt works for 15 minutes. If you did not ask for it, ignore this email; your password has not changed.');
+    cache.put('code', code, 900);
+    cache.put('codeSent', '1', 120);
+    cache.remove('codeFails');
+    return {};
+  });
+}
+
+// the code is thrown away after use or after five wrong tries
+function reset(code, password) {
+  return locked(function (cache) {
+    var expected = cache.get('code');
+    var fails = Number(cache.get('codeFails') || 0);
+    if (!expected) throw new Error('That code has expired. Ask for a new one.');
+    if (String(code || '').trim().toUpperCase() !== expected) {
+      if (fails >= 4) { cache.remove('code'); throw new Error('Too many wrong codes. Ask for a new one.'); }
+      cache.put('codeFails', String(fails + 1), 900);
+      throw new Error('That code is not right.');
+    }
+    if (String(password || '').length < 10) throw new Error('Use at least 10 characters for the new password.');
+    PropertiesService.getScriptProperties().setProperty('ADMIN_PASSWORD', String(password));
+    cache.remove('code');
+    cache.remove('fails');
+    return { user: prop('ADMIN_USER') };
+  });
 }
 
 // every other request needs a session
