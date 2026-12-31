@@ -52,6 +52,8 @@ jobs:
 
       - name: Build the pages with the saved content
         run: npm run build
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
 
       - name: Check the pages
         run: npm run check

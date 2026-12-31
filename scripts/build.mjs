@@ -16,6 +16,7 @@
                                                 is the productionRepo in cms-config.js); any other build
                                                 tells search engines not to list it
    node scripts/build.mjs --base /path/         the folder the site is served from (default: worked out) */
+import { loadSheet } from './sheet.mjs';
 import { readFile, writeFile, mkdir, cp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -57,6 +58,11 @@ const loadRows = async () => {
     log(`content: ${fixture}`);
     const data = JSON.parse(await readFile(path.resolve(process.cwd(), fixture), 'utf8'));
     return { site_content: data.site_content || [], blog_posts: 'blog_posts' in data ? data.blog_posts : null, expect: data.expect };
+  }
+  // the Google Sheet (SHEET-SETUP.md): its ID comes from the repository secret SHEET_ID
+  if (process.env.SHEET_ID) {
+    log('content: Google Sheet');
+    return { site_content: await loadSheet(process.env.SHEET_ID), blog_posts: null };
   }
   if (!LIVE) {
     log('content: built-in defaults (cms-config.js has no Supabase project)');
